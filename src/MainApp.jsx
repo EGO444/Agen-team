@@ -163,9 +163,13 @@ export default function MainApp() {
 
   useEffect(() => {
     fetchAll();
-    const interval = setInterval(() => fetchAll(), 1000);
+    const delay = activeProject?.status === 'PAUSED' || agents.some((a) => a.status === 'WORKING') ? 1000 : 3000;
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchAll();
+    }, delay);
     return () => clearInterval(interval);
-  }, [activeProjectId]);
+  }, [activeProjectId, activeProject?.status, agents.some((a) => a.status === 'WORKING')]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -206,6 +210,23 @@ export default function MainApp() {
       return;
     }
     setInput('');
+    setActiveProject((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: 'RUNNING',
+            messages: [
+              ...(prev.messages || []),
+              {
+                id: `opt-${Date.now()}`,
+                type: 'user',
+                content: text,
+                created_at: Date.now() / 1000,
+              },
+            ],
+          }
+        : prev
+    );
     await runProjectTask(activeProjectId, text, selectedMode);
     fetchAll(activeProjectId);
   };
@@ -260,7 +281,10 @@ export default function MainApp() {
 
   const messages = activeProject?.messages || [];
   const sharedState = activeProject?.shared_state || {};
-  const workingAgent = agents.find((a) => a.status === 'WORKING');
+  const workingAgent =
+    activeProject?.status === 'RUNNING'
+      ? agents.find((a) => a.status === 'WORKING') || { name: activeProject?.active_agent || 'AI' }
+      : null;
   const isPaused = activeProject?.status === 'PAUSED';
 
   const isMobile = !isElectronApp();

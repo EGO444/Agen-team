@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import os
+import queue
 import re
 import secrets
 import sqlite3
@@ -76,18 +77,38 @@ class _PgRow(dict):
 
 
 class _PgConnWrapper:
-    def __init__(self, conn):
+    def __init__(self, conn, pool: Optional[queue.Queue] = None):
         self._conn = conn
+        self._pool = pool
 
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type:
-            self._conn.rollback()
-        else:
-            self._conn.commit()
-        self._conn.close()
+        broken = False
+        try:
+            if exc_type:
+                self._conn.rollback()
+            else:
+                self._conn.commit()
+        except Exception:
+            broken = True
+        if broken or self._conn.closed:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            return
+        if self._pool is not None:
+            try:
+                self._pool.put_nowait(self._conn)
+                return
+            except queue.Full:
+                pass
+        try:
+            self._conn.close()
+        except Exception:
+            pass
 
     def execute(self, sql: str, params=()):
         cur = _PgCursorWrapper(self._conn.cursor())
@@ -111,14 +132,32 @@ class StateStore:
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
         self.use_pg = bool(DATABASE_URL)
+        self._pg_pool: queue.Queue = queue.Queue(maxsize=8)
+        self._ensured_users: set[int] = set()
         self._init_db()
+
+    def _new_pg_conn(self):
+        import psycopg
+        from psycopg.rows import dict_row
+        return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
     def _conn(self):
         if self.use_pg:
-            import psycopg
-            from psycopg.rows import dict_row
-            conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
-            return _PgConnWrapper(conn)
+            while True:
+                try:
+                    conn = self._pg_pool.get_nowait()
+                    if not conn.closed:
+                        try:
+                            conn.execute("SELECT 1")
+                            return _PgConnWrapper(conn, self._pg_pool)
+                        except Exception:
+                            try:
+                                conn.close()
+                            except Exception:
+                                pass
+                except queue.Empty:
+                    break
+            return _PgConnWrapper(self._new_pg_conn(), self._pg_pool)
         conn = sqlite3.connect(self.db_path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         return conn
@@ -426,7 +465,7 @@ class StateStore:
         return dict(row) if row else None
 
     def _ensure_user_agents(self, user_id: int) -> None:
-        if user_id <= 0:
+        if user_id <= 0 or user_id in self._ensured_users:
             return
         with self._conn() as conn:
             for ag_id, name, role in DEFAULT_AGENTS:
@@ -437,6 +476,7 @@ class StateStore:
                     """,
                     (user_id, ag_id, name, role),
                 )
+        self._ensured_users.add(user_id)
 
     def get_setting(self, key: str, default: str = "", user_id: int = 0) -> str:
         with self._conn() as conn:

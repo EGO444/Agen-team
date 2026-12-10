@@ -373,6 +373,11 @@ class Orchestrator:
                 await _fire_webhooks(plugins, f"[{agent_name}] {summary}")
                 return reply
 
+            except asyncio.CancelledError:
+                self.store.set_agent_status(agent_id, "READY", 0, user_id=user_id)
+                self.store.update_project_status(project_id, "IDLE", "", 0)
+                raise
+
             except RateLimitError as e:
                 unlock_at = time.time() + e.retry_after
                 self.store.set_agent_status(agent_id, "COOLDOWN", unlock_at, str(e), user_id=user_id)
