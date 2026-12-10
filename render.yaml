@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: agen-team-backend
+    runtime: docker
+    rootDir: agent-engine
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: CLOUD_MODE
+        value: "true"
+      - key: AGEN_AUTH_SECRET
+        generateValue: true
+      - key: AGEN_DB_PATH
+        value: "/data/agen_state.db"
+    disk:
+      name: agen-data
+      mountPath: /data
+      sizeGB: 1

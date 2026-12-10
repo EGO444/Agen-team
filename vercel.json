@@ -1,0 +1,7 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/((?!sw\\.js|manifest\\.webmanifest|icon\\.svg|assets/).*)", "destination": "/index.html" }
+  ]
+}

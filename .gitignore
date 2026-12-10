@@ -1,0 +1,8 @@
+node_modules/
+dist/
+Agen Team.app/
+release/
+*.db
+.venv/
+__pycache__/
+.DS_Store
