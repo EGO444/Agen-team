@@ -61,10 +61,18 @@ class _PgCursorWrapper:
         return self
 
     def fetchone(self):
-        return self._cur.fetchone()
+        row = self._cur.fetchone()
+        return _PgRow(row) if isinstance(row, dict) else row
 
     def fetchall(self):
-        return self._cur.fetchall()
+        return [_PgRow(r) if isinstance(r, dict) else r for r in self._cur.fetchall()]
+
+
+class _PgRow(dict):
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
 
 
 class _PgConnWrapper:
