@@ -66,7 +66,7 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-40 md:static w-72 md:w-68 bg-[#100C1C] border-r border-[#241A3D] flex flex-col justify-between pt-4 md:pt-11 pb-3 px-3 shrink-0 shadow-2xl md:shadow-none">
+    <aside className="agen-sidebar fixed inset-y-0 left-0 z-40 md:static w-72 md:w-68 bg-[#100C1C] border-r border-[#241A3D] flex flex-col justify-between pt-4 md:pt-11 pb-3 px-3 shrink-0 shadow-2xl md:shadow-none">
       <div className="overflow-y-auto pr-0.5">
         <button
           onClick={(e) => {
@@ -160,7 +160,7 @@ export default function Sidebar({
       </div>
 
       <div className="space-y-2 pt-2">
-        <div className="mc-panel bg-[#171126] p-3">
+        <div className="mc-panel agen-card bg-[#171126] p-3">
           <div className="flex items-center justify-between mb-2.5">
             <div className="flex items-center gap-1.5">
               <Pickaxe className="w-3.5 h-3.5 text-purple-400" />
@@ -256,7 +256,7 @@ export default function Sidebar({
               fx(e);
               onOpenPlugins();
             }}
-            className="mc-btn flex items-center justify-center gap-1.5 px-2 py-2 bg-[#171126] text-[10px] font-pixel text-purple-300 cursor-pointer"
+            className="mc-btn agen-card flex items-center justify-center gap-1.5 px-2 py-2 bg-[#171126] text-[10px] font-pixel text-purple-300 cursor-pointer"
           >
             <Puzzle className="w-3.5 h-3.5" />
             PLUGINS ({pluginsCount})
@@ -266,7 +266,7 @@ export default function Sidebar({
               fx(e);
               onOpenSettings();
             }}
-            className="mc-btn flex items-center justify-between px-2.5 py-2 bg-[#171126] text-[10px] font-pixel text-slate-300 cursor-pointer"
+            className="mc-btn agen-card flex items-center justify-between px-2.5 py-2 bg-[#171126] text-[10px] font-pixel text-slate-300 cursor-pointer"
           >
             <span className="flex items-center gap-1">
               <Settings className="w-3.5 h-3.5" />

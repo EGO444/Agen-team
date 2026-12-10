@@ -15,8 +15,8 @@ export default function RightDrawer({
   };
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-40 md:static w-80 sm:w-92 bg-[#100C1C] border-l border-[#241A3D] flex flex-col shrink-0 shadow-2xl md:shadow-none">
-      <div className="h-13 border-b border-[#241A3D] px-3 flex items-center gap-2 bg-[#0C0915]">
+    <aside className="agen-sidebar fixed inset-y-0 right-0 z-40 md:static w-80 sm:w-92 bg-[#100C1C] border-l border-[#241A3D] flex flex-col shrink-0 shadow-2xl md:shadow-none">
+      <div className="agen-header h-13 border-b border-[#241A3D] px-3 flex items-center gap-2 bg-[#0C0915]">
         <button
           onClick={(e) => {
             fx(e);
@@ -66,7 +66,7 @@ export default function RightDrawer({
               {copied ? 'COPIED' : 'COPY'}
             </button>
           </div>
-          <pre className="mc-inset flex-1 bg-[#08060E] text-purple-200 p-3.5 text-xs font-mono overflow-auto leading-relaxed select-text">
+          <pre className="mc-inset agen-inset-bg flex-1 bg-[#08060E] text-purple-200 p-3.5 text-xs font-mono overflow-auto leading-relaxed select-text">
             {sharedState.artifact_code || '# ยังไม่มีโค้ดหรือ Artifact ในงานนี้'}
           </pre>
         </div>

@@ -132,7 +132,7 @@ export default function ChatArea({
 
   return (
     <>
-      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 select-text bg-[#09070F]">
+      <div className="agen-main flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 select-text bg-[#09070F]">
         <div className="max-w-2xl mx-auto space-y-5">
           {messages.length === 0 && (
             <div className="py-8 sm:py-10 space-y-6">
@@ -174,7 +174,7 @@ export default function ChatArea({
             if (msg.type === 'user') {
               return (
                 <div key={msg.id} className="flex justify-end">
-                  <div className="mc-panel bg-[#2D1B54] border-purple-500/45 text-purple-50 font-medium px-4 py-3 max-w-[88%] sm:max-w-[82%] text-sm leading-relaxed whitespace-pre-wrap">
+                  <div className="mc-panel agen-user-bubble bg-[#2D1B54] border-purple-500/45 text-purple-50 font-medium px-4 py-3 max-w-[88%] sm:max-w-[82%] text-sm leading-relaxed whitespace-pre-wrap">
                     {msg.content}
                   </div>
                 </div>
@@ -207,7 +207,7 @@ export default function ChatArea({
                     setFocusedMsg(msg);
                   }}
                   title="คลิกเพื่อเปิดอ่านกลางจอ"
-                  className="mc-panel bg-[#151024] hover:bg-[#1B1430] hover:border-purple-500/55 transition-colors p-4 cursor-pointer group"
+                  className="mc-panel agen-card-alt bg-[#151024] hover:border-purple-500/55 transition-colors p-4 cursor-pointer group"
                 >
                   <div className="flex items-center justify-end gap-1 text-[10px] font-pixel text-purple-400 opacity-0 group-hover:opacity-100 transition-opacity mb-1">
                     <Maximize2 className="w-3 h-3" />
@@ -239,8 +239,8 @@ export default function ChatArea({
         </div>
       </div>
 
-      <div className="px-3 sm:px-6 pb-4 sm:pb-5 pt-2 bg-[#09070F]">
-        <div className="max-w-2xl mx-auto mc-panel bg-[#110D1C] p-3">
+      <div className="agen-main px-3 sm:px-6 pb-4 sm:pb-5 pt-2 bg-[#09070F]">
+        <div className="max-w-2xl mx-auto mc-panel agen-panel-bg bg-[#110D1C] p-3">
           {attachedFile && (
             <div className="mb-2 inline-flex items-center gap-2 px-2.5 py-1 bg-purple-500/15 border border-purple-500/35 rounded text-xs text-purple-300 font-semibold">
               {attachedFile.isImage && attachedFile.preview ? (
@@ -320,6 +320,7 @@ export default function ChatArea({
                 className="mc-inset text-[11px] sm:text-xs bg-[#09070F] px-2 sm:px-2.5 py-1.5 text-purple-100 font-semibold outline-none cursor-pointer"
               >
                 <option value="auto">AUTO ROUTER (4 AI)</option>
+                <option value="meeting_room">MEETING ROOM (ห้องประชุม 4 AI)</option>
                 <option value="team_review">TEAM REVIEW (2-STEP)</option>
                 <option value="claude">START: CLAUDE</option>
                 <option value="gpt">START: GPT</option>
@@ -331,7 +332,7 @@ export default function ChatArea({
             <button
               onClick={(e) => triggerSend(e)}
               disabled={!backendOnline}
-              className="mc-btn flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white text-xs font-pixel cursor-pointer"
+              className="mc-btn agen-accent-btn flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white text-xs font-pixel cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               EXECUTE

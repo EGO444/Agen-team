@@ -172,6 +172,11 @@ class Orchestrator:
         is_cloud = os.environ.get("CLOUD_MODE", "false").lower() == "true"
         allow_mac = (client_platform != "mobile") and (not is_cloud)
 
+        if preferred_agent == "meeting_room":
+            return await self._run_meeting_room(
+                project_id, prompt, client_platform=client_platform, user_id=user_id, demo_mode=demo_mode
+            )
+
         while True:
             agents = self.store.get_agents(user_id=user_id)
             selected = pick_best_agent(prompt, agents, preferred_agent)
@@ -406,3 +411,186 @@ class Orchestrator:
                 )
                 preferred_agent = "auto"
                 continue
+
+    async def _run_meeting_room(
+        self,
+        project_id: int,
+        prompt: str,
+        client_platform: str = "desktop",
+        user_id: int = 0,
+        demo_mode: bool = True,
+    ) -> str:
+        clean_prompt = prompt
+        attached_img = ""
+        if "[IMAGE_DATA_URL:" in prompt:
+            import base64 as _b64
+            import re as _re
+            m_img = _re.search(r"\[IMAGE_DATA_URL:data:image/[^;]+;base64,([^\]]+)\]", prompt)
+            if m_img:
+                attached_img = "/tmp/agen_user_attach.png"
+                with open(attached_img, "wb") as _f:
+                    _f.write(_b64.b64decode(m_img.group(1)))
+                clean_prompt = _re.sub(r"\[IMAGE_DATA_URL:[^\]]+\]", "[ผู้ใช้แนบรูปภาพมาด้วย]", prompt)
+
+        agents = [a for a in self.store.get_agents(user_id=user_id) if a["status"] == "READY"]
+        if not agents:
+            self.store.add_message(
+                project_id,
+                "handoff",
+                "⚠️ ไม่มี AI ที่พร้อมประชุมในขณะนี้ (ติดคูลดาวน์อยู่)",
+                meta={"from": "ห้องประชุม", "to": "ผู้ใช้"},
+            )
+            self.store.update_project_status(project_id, "IDLE", "", 0)
+            return ""
+
+        live_context = ""
+        low = clean_prompt.lower()
+        realtime_keys = [
+            "ล่าสุด", "เรียลไทม์", "real-time", "realtime", "อัปเดต", "อัพเดท",
+            "update", "วันนี้", "ตอนนี้", "ราคา", "ข่าว", "พยากรณ์", "2026", "เช็ค", "ค้นหา", "ข้อมูลใหม่"
+        ]
+        if any(k in low for k in realtime_keys):
+            self.store.update_project_status(project_id, "RUNNING", "Web Search", 0)
+            self.store.add_message(
+                project_id,
+                "handoff",
+                "🌐 กำลังอัปเดตข้อมูลล่าสุดแบบเรียลไทม์จากเว็บเข้าห้องประชุม...",
+                meta={"from": "Web", "to": "ห้องประชุม"},
+            )
+            try:
+                ws = await web_search(clean_prompt)
+                live_out = (ws.get("output") or "").strip()
+                if live_out:
+                    live_context = f"\n\nข้อมูลอัปเดตเรียลไทม์จากเว็บล่าสุด (ใช้อ้างอิงพร้อมแนบลิงก์):\n{live_out[:3500]}"
+            except Exception:
+                pass
+
+        proj = self.store.get_project(project_id)
+        plugins = self.store.list_plugins()
+        memories = self.store.list_memories(user_id=user_id)
+        participant_names = ", ".join(a["name"] for a in agents)
+        self.store.update_project_status(project_id, "RUNNING", "ห้องประชุม 4 AI", 0)
+        self.store.add_message(
+            project_id,
+            "handoff",
+            f"🏛️ เปิดห้องประชุม: {participant_names} กำลังถกเถียงแบบเรียลไทม์...",
+            meta={"from": "ห้องประชุม", "to": participant_names},
+        )
+
+        for a in agents:
+            self.store.set_agent_status(a["id"], "WORKING", 0, user_id=user_id)
+
+        debate_results: List[Dict[str, str]] = []
+
+        async def _ask_one(ag: Dict[str, Any]):
+            ag_id = ag["id"]
+            ag_name = ag["name"]
+            sys_prompt = build_system_prompt(
+                proj, ag_name, plugins, memories, client_platform=client_platform
+            )
+            raw_cfg = self.store.get_agent_raw(ag_id, user_id=user_id)
+            debate_prompt = (
+                f"[โหมดห้องประชุม 4 AI] คำถามจากผู้ใช้: {clean_prompt}{live_context}\n\n"
+                f"ในฐานะ {ag_name} ({ag['role']}) จงเสนอแนวคิด/ทางออกของคุณในห้องประชุม พร้อมระบุข้อดี ข้อเสีย "
+                f"และจุดที่อาจต้องระวังหรือโต้แย้งแนวทางอื่นแบบกระชับ ชัดเจน ตรงประเด็น"
+            )
+            try:
+                res = await call_agent(
+                    raw_cfg, sys_prompt, debate_prompt, demo_mode=demo_mode, image_path=attached_img
+                )
+                self.store.set_agent_status(ag_id, "READY", 0, user_id=user_id)
+                return {"id": ag_id, "name": ag_name, "reply": (res.get("reply") or "").strip(), "ok": True}
+            except RateLimitError as e:
+                self.store.set_agent_status(ag_id, "COOLDOWN", time.time() + e.retry_after, str(e), user_id=user_id)
+                return {"id": ag_id, "name": ag_name, "reply": f"ติดลิมิตชั่วคราว ({e.retry_after} วิ)", "ok": False}
+            except Exception as e:
+                self.store.set_agent_status(ag_id, "READY", 0, str(e), user_id=user_id)
+                return {"id": ag_id, "name": ag_name, "reply": f"ไม่สามารถแสดงความเห็นได้ ({str(e)[:60]})", "ok": False}
+
+        try:
+            tasks = [asyncio.create_task(_ask_one(a)) for a in agents]
+            for fut in asyncio.as_completed(tasks):
+                item = await fut
+                if item["ok"] and item["reply"]:
+                    debate_results.append(item)
+                    self.store.add_message(
+                        project_id,
+                        "assistant",
+                        f"💬 **[ความเห็นในห้องประชุม]**\n{item['reply']}",
+                        agent_id=item["id"],
+                        agent_name=item["name"],
+                    )
+                else:
+                    self.store.add_message(
+                        project_id,
+                        "handoff",
+                        f"⚠️ {item['name']}: {item['reply']}",
+                        meta={"from": item["name"], "to": "ห้องประชุม"},
+                    )
+
+            if not debate_results:
+                self.store.update_project_status(project_id, "IDLE", "", 0)
+                return ""
+
+            ready_after = [a for a in self.store.get_agents(user_id=user_id) if a["status"] == "READY"]
+            synth = None
+            for pref_id in ["claude", "studio", "gpt", "gemini"]:
+                synth = next((a for a in ready_after if a["id"] == pref_id), None)
+                if synth:
+                    break
+            if not synth:
+                synth = ready_after[0] if ready_after else agents[0]
+
+            synth_id = synth["id"]
+            synth_name = synth["name"]
+            self.store.set_agent_status(synth_id, "WORKING", 0, user_id=user_id)
+            self.store.update_project_status(project_id, "RUNNING", synth_name, 0)
+            self.store.add_message(
+                project_id,
+                "handoff",
+                f"⚖️ {synth_name} กำลังสรุปข้อถกเถียง เปรียบเทียบข้อดี-ข้อเสีย และเลือกทางที่ดีที่สุด...",
+                meta={"from": "ห้องประชุม", "to": synth_name},
+            )
+
+            debate_log = "\n\n".join(
+                f"### ความเห็นของ {d['name']}:\n{d['reply']}" for d in debate_results
+            )
+            synth_sys = build_system_prompt(
+                proj, synth_name, plugins, memories, client_platform=client_platform
+            )
+            synth_prompt = (
+                f"[สรุปมติห้องประชุม 4 AI]\nคำถามจากผู้ใช้: {clean_prompt}{live_context}\n\n"
+                f"บันทึกการถกเถียงของทีม AI:\n{debate_log}\n\n"
+                f"หน้าที่ของคุณคือสรุปคำตอบสุดท้ายให้ละเอียด ชัดเจนที่สุด โดยต้องมีครบทั้ง 3 ส่วน:\n"
+                f"1. **สรุปมุมมองและข้อถกเถียงสำคัญ** ของแต่ละ AI\n"
+                f"2. **เปรียบเทียบข้อดี–ข้อเสียของแต่ละทางเลือก** อย่างละเอียด\n"
+                f"3. **🏆 ทางเลือกที่ดีที่สุดที่ทีมแนะนำ** พร้อมเหตุผลและขั้นตอนลงมือทำจริง (แนบลิงก์อ้างอิงจริงด้วยถ้ามีข้อมูลจากเว็บ)"
+            )
+            raw_synth = self.store.get_agent_raw(synth_id, user_id=user_id)
+            final_res = await call_agent(raw_synth, synth_sys, synth_prompt, demo_mode=demo_mode)
+            self.store.set_agent_status(synth_id, "READY", 0, user_id=user_id)
+
+            final_reply = final_res.get("reply") or "สรุปผลการประชุมเรียบร้อยครับ"
+            self.store.add_message(
+                project_id,
+                "assistant",
+                f"🏛️ **[สรุปมติห้องประชุม 4 AI]**\n\n{final_reply}",
+                agent_id=synth_id,
+                agent_name=synth_name,
+            )
+            summary = final_res.get("handoff_summary") or final_reply[:250]
+            self.store.update_shared_state(
+                project_id,
+                handoff_summary=summary,
+                artifact_title=final_res.get("artifact_title") or None,
+                artifact_code=final_res.get("artifact_code") or None,
+            )
+            self.store.update_project_status(project_id, "IDLE", synth_name, 0)
+            await _fire_webhooks(plugins, f"[ห้องประชุม · {synth_name}] {summary}")
+            return final_reply
+
+        except asyncio.CancelledError:
+            for a in agents:
+                self.store.set_agent_status(a["id"], "READY", 0, user_id=user_id)
+            self.store.update_project_status(project_id, "IDLE", "", 0)
+            raise

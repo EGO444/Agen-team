@@ -100,6 +100,7 @@ export default function MainApp() {
   const themeTimerRef = useRef(null);
   const chatEndRef = useRef(null);
   const lastMsgCountRef = useRef(0);
+  const lastSeenAssistantIdRef = useRef(null);
 
   const triggerAgentTheme = (agentId) => {
     const map = {
@@ -146,10 +147,11 @@ export default function MainApp() {
 
   const fetchAll = async (pid = activeProjectId) => {
     try {
-      const [agData, prData, plData] = await Promise.all([
+      const [agData, prData, plData, preDetail] = await Promise.all([
         getAgents(),
         getProjects(),
         getPlugins(),
+        pid ? getProjectDetail(pid) : Promise.resolve(null),
       ]);
       if (agData?.unauthorized || prData?.unauthorized) {
         setBackendOnline(true);
@@ -167,17 +169,19 @@ export default function MainApp() {
       const targetId = pid || (prData.projects?.[0]?.id ?? null);
       if (targetId) {
         if (!pid) setActiveProjectId(targetId);
-        const detailData = await getProjectDetail(targetId);
+        const detailData = pid && preDetail ? preDetail : await getProjectDetail(targetId);
         if (detailData) {
           const msgs = detailData.project?.messages || [];
+          const latestAssistant = [...msgs].reverse().find((m) => m.type === 'assistant' && m.agent_id);
+          if (lastSeenAssistantIdRef.current === null && msgs.length > 0) {
+            lastSeenAssistantIdRef.current = latestAssistant ? latestAssistant.id : 0;
+          } else if (latestAssistant && latestAssistant.id !== lastSeenAssistantIdRef.current) {
+            lastSeenAssistantIdRef.current = latestAssistant.id;
+            triggerAgentTheme(latestAssistant.agent_id);
+          }
           if (msgs.length > lastMsgCountRef.current && lastMsgCountRef.current > 0) {
-            const newMsgs = msgs.slice(lastMsgCountRef.current);
             const latest = msgs[msgs.length - 1];
             if (latest?.type === 'handoff') playHandoffSound();
-            const latestAssistant = [...newMsgs].reverse().find((m) => m.type === 'assistant' && m.agent_id);
-            if (latestAssistant) {
-              triggerAgentTheme(latestAssistant.agent_id);
-            }
           }
           lastMsgCountRef.current = msgs.length;
           setActiveProject(detailData.project);
@@ -317,7 +321,7 @@ export default function MainApp() {
   const isMobile = !isElectronApp();
 
   return (
-    <div data-theme={appTheme} className="theme-root flex h-screen w-screen bg-[#09070F] text-purple-50 overflow-hidden select-none relative">
+    <div data-theme={appTheme} className="theme-root agen-main flex h-screen w-screen bg-[#09070F] text-purple-50 overflow-hidden select-none relative">
       {toast && (
         <div className="mc-panel fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2 bg-[#19122B] border-purple-500/45 text-purple-200 text-xs font-pixel shadow-lg">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -358,10 +362,10 @@ export default function MainApp() {
         />
       )}
 
-      <main className="flex-1 flex flex-col min-w-0 bg-[#09070F]">
+      <main className="agen-main flex-1 flex flex-col min-w-0 bg-[#09070F]">
         <header
           style={{ WebkitAppRegion: 'drag' }}
-          className={`h-13 border-b border-[#241A3D] flex items-center justify-between px-3 sm:px-4 shrink-0 bg-[#0D0A16] ${
+          className={`agen-header h-13 border-b border-[#241A3D] flex items-center justify-between px-3 sm:px-4 shrink-0 bg-[#0D0A16] ${
             !sidebarOpen && !isMobile ? 'pl-22' : ''
           }`}
         >
