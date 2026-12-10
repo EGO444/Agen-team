@@ -240,6 +240,34 @@ export default function MainApp() {
       showToast('ยังไม่มี Workspace หรือ Backend ออฟไลน์อยู่');
       return;
     }
+
+    const low = text.toLowerCase();
+    let modeToUse = selectedMode;
+    if (
+      low.includes('ปิดโหมดประชุม') ||
+      low.includes('ปิดห้องประชุม') ||
+      low.includes('ออกจากห้องประชุม')
+    ) {
+      setSelectedMode('auto');
+      setInput('');
+      showToast('ปิดโหมดห้องประชุม กลับเป็น Auto Router แล้ว');
+      return;
+    }
+    if (
+      low.includes('เปิดโหมดประชุม') ||
+      low.includes('เปิดห้องประชุม') ||
+      low === 'โหมดประชุม' ||
+      low === 'โหมดห้องประชุม'
+    ) {
+      setSelectedMode('meeting_room');
+      modeToUse = 'meeting_room';
+      showToast('เปิดโหมดห้องประชุม 4 AI แล้ว! พิมพ์คำถามได้เลย');
+      if (text.length <= 22) {
+        setInput('');
+        return;
+      }
+    }
+
     setInput('');
     setActiveProject((prev) =>
       prev
@@ -258,7 +286,7 @@ export default function MainApp() {
           }
         : prev
     );
-    await runProjectTask(activeProjectId, text, selectedMode);
+    await runProjectTask(activeProjectId, text, modeToUse);
     fetchAll(activeProjectId);
   };
 

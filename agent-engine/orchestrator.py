@@ -172,7 +172,9 @@ class Orchestrator:
         is_cloud = os.environ.get("CLOUD_MODE", "false").lower() == "true"
         allow_mac = (client_platform != "mobile") and (not is_cloud)
 
-        if preferred_agent == "meeting_room":
+        if preferred_agent == "meeting_room" or any(
+            k in prompt.lower() for k in ("เปิดโหมดประชุม", "โหมดห้องประชุม", "เปิดห้องประชุม")
+        ):
             return await self._run_meeting_room(
                 project_id, prompt, client_platform=client_platform, user_id=user_id, demo_mode=demo_mode
             )
