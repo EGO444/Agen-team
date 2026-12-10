@@ -92,6 +92,8 @@ def build_system_prompt(
         f"บทสนทนาล่าสุด:\n{history_lines}\n\n"
         f"กฎการตอบ (สำคัญมาก):\n"
         f"- ตอบตรงคำถาม กระชับ ชัดเจน พร้อมลิงก์อ้างอิงจริงเมื่อค้นเว็บ ไม่เกริ่นนำ ไม่สรุปซ้ำ\n"
+        f"- อะไรที่ทำไม่ได้จริงๆ หรือไม่มีสิทธิ์/ไม่มีเครื่องมือ ให้ตอบตรงๆ ว่าทำไม่ได้ ห้ามแต่งเรื่องหรืออ้างว่าทำได้\n"
+        f"- ถ้างานต้องทำหลายขั้นตอนหรือสร้างภาพ ให้เขียนสิ่งที่กำลังคิด/ทำลงใน field \"reply\" ของขั้นนั้นทันที ระบบจะแสดงให้ผู้ใช้เห็นก่อนเรื่อยๆ ไม่ต้องรอจบทั้งหมด\n"
         f"- ห้ามพูดถึงระบบทีม 4 AI, Handoff, Checklist, คลังกลาง หรือปลั๊กอิน เว้นแต่ผู้ใช้ถาม\n"
         f"- ถ้าผู้ใช้แค่ทักทายหรือถามทั่วไป ไม่ได้สั่งเขียนโค้ด/สร้างไฟล์ ให้ใส่ artifact_title และ artifact_code เป็น \"\"\n"
         f"- ถ้าสั่งสร้างเว็บแอป/เครื่องมือ/กราฟ/SVG/สไลด์/โค้ด ให้ใส่โค้ดฉบับเต็มใน artifact_code (และบันทึกไฟล์จริงบน Mac ด้วย write_file + open_url/open_app เมื่อเหมาะ)\n"
@@ -294,6 +296,14 @@ class Orchestrator:
                         meta={"from": agent_name, "to": "Web" if is_web_tool else "macOS"},
                     )
                     if result.get("continue_work") and mac_step < 10:
+                        if (result.get("reply") or "").strip():
+                            self.store.add_message(
+                                project_id,
+                                "assistant",
+                                result["reply"].strip(),
+                                agent_id=agent_id,
+                                agent_name=agent_name,
+                            )
                         step_img = mac_res.get("image_path", "")
                         step_prompt = (
                             f"คำสั่งเดิมของผู้ใช้: {clean_prompt}\n"
@@ -310,6 +320,13 @@ class Orchestrator:
 
                 image_prompt = (result.get("image_prompt") or "").strip()
                 if image_prompt:
+                    self.store.add_message(
+                        project_id,
+                        "assistant",
+                        reply or "กำลังสร้างภาพประกอบให้ครับ...",
+                        agent_id=agent_id,
+                        agent_name=agent_name,
+                    )
                     studio_cfg = (
                         self.store.get_agent_raw("studio", user_id=user_id)
                         or self.store.get_agent_raw("gemini", user_id=user_id)
@@ -318,17 +335,24 @@ class Orchestrator:
                     img_key = (studio_cfg.get("api_key") or "").strip() or (raw_cfg.get("api_key") or "").strip()
                     img_res = await generate_image_gemini(img_key, image_prompt)
                     if img_res.get("ok"):
-                        reply = f"{reply}\n\nสร้างภาพเรียบร้อยแล้ว: `{img_res['path']}`"
+                        img_msg = f"สร้างภาพเรียบร้อยแล้วครับ\n\n![generated](/images/{img_res['filename']})"
                     else:
-                        reply = f"{reply}\n\nสร้างภาพไม่สำเร็จ: {img_res.get('error')}"
-
-                self.store.add_message(
-                    project_id,
-                    "assistant",
-                    reply,
-                    agent_id=agent_id,
-                    agent_name=agent_name,
-                )
+                        img_msg = f"สร้างภาพไม่สำเร็จ: {img_res.get('error')}"
+                    self.store.add_message(
+                        project_id,
+                        "assistant",
+                        img_msg,
+                        agent_id=agent_id,
+                        agent_name=agent_name,
+                    )
+                else:
+                    self.store.add_message(
+                        project_id,
+                        "assistant",
+                        reply,
+                        agent_id=agent_id,
+                        agent_name=agent_name,
+                    )
                 if allow_mac and any(p.get("name") == "voice_tts" and p.get("enabled") for p in plugins):
                     speak_text(reply)
 

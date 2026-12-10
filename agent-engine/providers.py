@@ -274,14 +274,30 @@ async def generate_image_gemini(api_key: str, prompt: str) -> Dict[str, Any]:
     import base64
     import os
     import subprocess
+    import sys
     import time as _time
     from urllib.parse import quote
 
-    desktop = os.path.expanduser("~/Desktop")
-    os.makedirs(desktop, exist_ok=True)
-    out_path = os.path.join(desktop, f"agen_image_{int(_time.time())}.png")
+    is_cloud = os.environ.get("CLOUD_MODE", "false").lower() == "true"
+    img_dir = "/tmp/agen_images"
+    os.makedirs(img_dir, exist_ok=True)
+    filename = f"agen_image_{int(_time.time())}.png"
+    out_path = os.path.join(img_dir, filename)
 
-    models_to_try = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"] if api_key else []
+    def _save_and_open(raw_bytes: bytes, mdl_name: str) -> Dict[str, Any]:
+        with open(out_path, "wb") as f:
+            f.write(raw_bytes)
+        if not is_cloud and sys.platform == "darwin":
+            try:
+                desk = os.path.join(os.path.expanduser("~/Desktop"), filename)
+                with open(desk, "wb") as df:
+                    df.write(raw_bytes)
+                subprocess.Popen(["open", desk])
+            except Exception:
+                pass
+        return {"ok": True, "path": out_path, "filename": filename, "model": mdl_name}
+
+    models_to_try = ["gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"] if api_key else []
     last_err = ""
     async with httpx.AsyncClient(timeout=35.0, follow_redirects=True) as client:
         for mdl in models_to_try:
@@ -290,29 +306,25 @@ async def generate_image_gemini(api_key: str, prompt: str) -> Dict[str, Any]:
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
             }
-            resp = await client.post(url, json=payload)
-            if resp.status_code >= 400:
-                last_err = f"{mdl} ({resp.status_code}): {resp.text[:120]}"
-                continue
-            data = resp.json()
-            parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-            for part in parts:
-                inline = part.get("inlineData") or part.get("inline_data")
-                if inline and inline.get("data"):
-                    img_bytes = base64.b64decode(inline["data"])
-                    with open(out_path, "wb") as f:
-                        f.write(img_bytes)
-                    subprocess.Popen(["open", out_path])
-                    return {"ok": True, "path": out_path, "model": mdl}
+            try:
+                resp = await client.post(url, json=payload)
+                if resp.status_code >= 400:
+                    last_err = f"{mdl} ({resp.status_code}): {resp.text[:120]}"
+                    continue
+                data = resp.json()
+                parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                for part in parts:
+                    inline = part.get("inlineData") or part.get("inline_data")
+                    if inline and inline.get("data"):
+                        return _save_and_open(base64.b64decode(inline["data"]), mdl)
+            except Exception as e:
+                last_err = str(e)
 
         try:
             poll_url = f"https://image.pollinations.ai/prompt/{quote(prompt)}?width=768&height=768&nologo=true"
             resp_p = await client.get(poll_url)
             if resp_p.status_code == 200 and len(resp_p.content) > 1000:
-                with open(out_path, "wb") as f:
-                    f.write(resp_p.content)
-                subprocess.Popen(["open", out_path])
-                return {"ok": True, "path": out_path, "model": "pollinations-free"}
+                return _save_and_open(resp_p.content, "pollinations-free")
             last_err = f"Pollinations ({resp_p.status_code})"
         except Exception as e:
             last_err = str(e)
@@ -331,8 +343,8 @@ async def generate_image_gemini(api_key: str, prompt: str) -> Dict[str, Any]:
             if start_r.status_code < 400:
                 job_id = start_r.json().get("id")
                 if job_id:
-                    for _ in range(20):
-                        await asyncio.sleep(2.5)
+                    for _ in range(14):
+                        await asyncio.sleep(2.0)
                         st_r = await client.get(
                             f"https://stablehorde.net/api/v2/generate/status/{job_id}",
                             headers=horde_headers,
@@ -347,10 +359,7 @@ async def generate_image_gemini(api_key: str, prompt: str) -> Dict[str, Any]:
                                 else:
                                     img_bytes = base64.b64decode(img_val)
                                 if len(img_bytes) > 1000:
-                                    with open(out_path, "wb") as f:
-                                        f.write(img_bytes)
-                                    subprocess.Popen(["open", out_path])
-                                    return {"ok": True, "path": out_path, "model": "ai-horde-free"}
+                                    return _save_and_open(img_bytes, "ai-horde-free")
                                 break
                     last_err = "AI Horde ใช้เวลานานเกินกำหนด"
         except Exception as e:

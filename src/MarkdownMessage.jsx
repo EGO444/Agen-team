@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Check, Eye, Code2 } from 'lucide-react';
+import { getApiBase } from './api.js';
 
 function CodeBlock({ lang, code }) {
   const [copied, setCopied] = useState(false);
@@ -156,12 +157,15 @@ export default function MarkdownMessage({ content, large = false }) {
                   </div>
                 );
               }
-              const imgMatch = trimmed.match(/^!\[([^\]]*)\]\((https?:\/\/[^)]+)\)$/);
+              const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(((?:https?:\/\/|\/images\/)[^)]+)\)$/);
               if (imgMatch) {
+                const srcUrl = imgMatch[2].startsWith('/images/')
+                  ? `${getApiBase()}${imgMatch[2]}`
+                  : imgMatch[2];
                 return (
                   <div key={lIdx} className="my-2">
                     <img
-                      src={imgMatch[2]}
+                      src={srcUrl}
                       alt={imgMatch[1] || 'image'}
                       className="max-w-full max-h-80 rounded-xl border border-[#2D214A] shadow-lg"
                     />

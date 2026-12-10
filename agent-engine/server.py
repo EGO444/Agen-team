@@ -171,10 +171,11 @@ def get_generated_image(filename: str):
     safe_name = os.path.basename(filename)
     if safe_name != filename or ".." in filename:
         raise HTTPException(status_code=400, detail="Invalid filename")
-    path = os.path.join(os.path.expanduser("~/Desktop"), safe_name)
-    if not os.path.isfile(path):
-        raise HTTPException(status_code=404, detail="Image not found")
-    return FileResponse(path)
+    for folder in ("/tmp/agen_images", os.path.expanduser("~/Desktop")):
+        path = os.path.join(folder, safe_name)
+        if os.path.isfile(path):
+            return FileResponse(path)
+    raise HTTPException(status_code=404, detail="Image not found")
 
 
 @app.get("/agents")
@@ -239,6 +240,8 @@ async def on_startup():
     for ag in store.get_agents():
         if ag.get("status") == "WORKING":
             store.set_agent_status(ag["id"], "READY", 0, "")
+    with store._conn() as conn:
+        conn.execute("UPDATE user_agents SET status = 'READY', cooldown_until = 0, last_error = '' WHERE status = 'WORKING'")
     orchestrator.resume_pending_projects()
     if _scheduler_task is None or _scheduler_task.done():
         _scheduler_task = asyncio.create_task(_scheduler_loop())

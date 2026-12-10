@@ -1,0 +1,11 @@
+node_modules
+dist
+Agen Team.app
+release
+agent-engine
+.git
+*.db
+*.command
+*.sh
+*.textClipping
+.DS_Store
