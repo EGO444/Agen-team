@@ -96,8 +96,30 @@ export default function MainApp() {
   const [newSched, setNewSched] = useState({ title: '', prompt: '', interval_minutes: 60 });
   const [lineForm, setLineForm] = useState({ channel_secret: '', channel_access_token: '', user_id: '' });
 
+  const [appTheme, setAppTheme] = useState('purple');
+  const themeTimerRef = useRef(null);
   const chatEndRef = useRef(null);
   const lastMsgCountRef = useRef(0);
+
+  const triggerAgentTheme = (agentId) => {
+    const map = {
+      gemini: 'gemini',
+      gpt: 'gpt',
+      claude: 'claude',
+      studio: 'studio',
+    };
+    const nextTheme = map[agentId];
+    if (!nextTheme) return;
+    setAppTheme(nextTheme);
+    if (themeTimerRef.current) clearTimeout(themeTimerRef.current);
+    themeTimerRef.current = setTimeout(() => {
+      setAppTheme('purple');
+    }, 3000);
+  };
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', appTheme);
+  }, [appTheme]);
 
   const loadHubData = async () => {
     const [mData, sData, lData] = await Promise.all([getMemories(), getSchedules(), getLineConfig()]);
@@ -149,8 +171,13 @@ export default function MainApp() {
         if (detailData) {
           const msgs = detailData.project?.messages || [];
           if (msgs.length > lastMsgCountRef.current && lastMsgCountRef.current > 0) {
+            const newMsgs = msgs.slice(lastMsgCountRef.current);
             const latest = msgs[msgs.length - 1];
             if (latest?.type === 'handoff') playHandoffSound();
+            const latestAssistant = [...newMsgs].reverse().find((m) => m.type === 'assistant' && m.agent_id);
+            if (latestAssistant) {
+              triggerAgentTheme(latestAssistant.agent_id);
+            }
           }
           lastMsgCountRef.current = msgs.length;
           setActiveProject(detailData.project);
@@ -290,7 +317,7 @@ export default function MainApp() {
   const isMobile = !isElectronApp();
 
   return (
-    <div className="flex h-screen w-screen bg-[#09070F] text-purple-50 overflow-hidden select-none relative">
+    <div data-theme={appTheme} className="theme-root flex h-screen w-screen bg-[#09070F] text-purple-50 overflow-hidden select-none relative">
       {toast && (
         <div className="mc-panel fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2 bg-[#19122B] border-purple-500/45 text-purple-200 text-xs font-pixel shadow-lg">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
