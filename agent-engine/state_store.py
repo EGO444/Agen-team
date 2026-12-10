@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -10,6 +11,9 @@ from typing import Any, Dict, List, Optional
 DB_PATH = os.environ.get("AGEN_DB_PATH") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "agen_state.db"
 )
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
 
 DEFAULT_AGENTS = [
     ("claude", "Claude", "โค้ด & งานละเอียด"),
@@ -19,17 +23,101 @@ DEFAULT_AGENTS = [
 ]
 
 
+class _PgCursorWrapper:
+    def __init__(self, cur):
+        self._cur = cur
+        self.lastrowid = None
+
+    def _adapt_sql(self, sql: str) -> tuple[str, bool]:
+        s = sql.replace("?", "%s").strip()
+        need_id = False
+        if re.match(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", s, re.I):
+            s = re.sub(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", "INSERT INTO ", s, flags=re.I)
+            s = s.rstrip(";") + " ON CONFLICT DO NOTHING"
+        elif re.match(r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+user_settings\b", s, re.I):
+            s = re.sub(r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+", "INSERT INTO ", s, flags=re.I)
+            s = s.rstrip(";") + " ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value"
+        elif re.match(r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+settings\b", s, re.I):
+            s = re.sub(r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+", "INSERT INTO ", s, flags=re.I)
+            s = s.rstrip(";") + " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+        elif re.match(r"^\s*INSERT\s+INTO\s+(users|projects|messages|plugins|memories|schedules)\b", s, re.I) and "ON CONFLICT" not in s.upper() and "RETURNING" not in s.upper():
+            s = s.rstrip(";") + " RETURNING id"
+            need_id = True
+        return s, need_id
+
+    def execute(self, sql: str, params=()):
+        s, need_id = self._adapt_sql(sql)
+        self._cur.execute(s, params)
+        if need_id:
+            row = self._cur.fetchone()
+            if row:
+                self.lastrowid = row["id"] if isinstance(row, dict) else row[0]
+        return self
+
+    def executemany(self, sql: str, seq):
+        s, _ = self._adapt_sql(sql)
+        s = re.sub(r"\s+RETURNING\s+id\s*$", "", s, flags=re.I)
+        self._cur.executemany(s, seq)
+        return self
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+
+class _PgConnWrapper:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type:
+            self._conn.rollback()
+        else:
+            self._conn.commit()
+        self._conn.close()
+
+    def execute(self, sql: str, params=()):
+        cur = _PgCursorWrapper(self._conn.cursor())
+        return cur.execute(sql, params)
+
+    def executemany(self, sql: str, seq):
+        cur = _PgCursorWrapper(self._conn.cursor())
+        return cur.executemany(sql, seq)
+
+    def executescript(self, script: str):
+        pg_sql = script.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+        pg_sql = pg_sql.replace(" REAL ", " DOUBLE PRECISION ").replace(" REAL,", " DOUBLE PRECISION,")
+        with self._conn.cursor() as cur:
+            for stmt in pg_sql.split(";"):
+                st = stmt.strip()
+                if st:
+                    cur.execute(st)
+
+
 class StateStore:
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
+        self.use_pg = bool(DATABASE_URL)
         self._init_db()
 
-    def _conn(self) -> sqlite3.Connection:
+    def _conn(self):
+        if self.use_pg:
+            import psycopg
+            from psycopg.rows import dict_row
+            conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
+            return _PgConnWrapper(conn)
         conn = sqlite3.connect(self.db_path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         return conn
 
-    def _ensure_column(self, conn: sqlite3.Connection, table: str, col: str, ddl: str) -> None:
+    def _ensure_column(self, conn, table: str, col: str, ddl: str) -> None:
+        if self.use_pg:
+            return
         cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
         if col not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
